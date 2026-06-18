@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Management System</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+<div class="app">
+
+    <header>
+        <h1>🎓 Student Management System</h1>
+        <p>Spring Boot + MySQL + REST API</p>
+    </header>
+
+    <!-- TOAST NOTIFICATION -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- FORM -->
+    <section class="card form-section">
+        <h2 id="form-title">Add Student</h2>
+
+        <div class="form-grid">
+            <div class="field">
+                <label for="name">Full Name</label>
+                <input id="name" type="text" placeholder="e.g. Jane Smith" autocomplete="off">
+            </div>
+            <div class="field">
+                <label for="email">Email</label>
+                <input id="email" type="email" placeholder="e.g. jane@email.com" autocomplete="off">
+            </div>
+            <div class="field">
+                <label for="course">Course</label>
+                <input id="course" type="text" placeholder="e.g. Computer Science" autocomplete="off">
+            </div>
+        </div>
+
+        <div class="btn-group">
+            <button onclick="saveStudent()" class="btn primary" id="save-btn">
+                <span id="save-label">Save Student</span>
+            </button>
+            <button onclick="clearForm()" class="btn secondary">Clear</button>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="table-header">
+            <h2>Students</h2>
+            <span class="badge" id="student-count">0 students</span>
+        </div>
+
+        <div id="table-wrapper">
+            <table>
+                <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Course</th>
+                    <th>Actions</th>
+                </tr>
+                </thead>
+                <tbody id="studentTable"></tbody>
+            </table>
+
+            <div id="empty-state" class="empty-state hidden">
+                <p>No students found. Add one above.</p>
+            </div>
+        </div>
+    </section>
+
+</div>
+
+<script>
+    const API = "http://localhost:8080/api/students";
+    let currentId = null;
+
+    function showToast(message, type = "success") {
+        const toast = document.getElementById("toast");
+        toast.textContent = message;
+        toast.className = `toast ${type}`;
+        setTimeout(() => toast.classList.add("hidden"), 3000);
+    }
+
+    function loadStudents() {
+        fetch(API)
+            .then(res => {
+                if (!res.ok) throw new Error("Failed to load students");
+                return res.json();
+            })
+            .then(data => {
+                renderTable(data);
+            })
+            .catch(err => {
+                console.error(err);
+                showToast("Could not connect to the server.", "error");
+            });
+    }
+
+    function renderTable(students) {
+        const tbody = document.getElementById("studentTable");
+        const empty = document.getElementById("empty-state");
+        const count = document.getElementById("student-count");
+
+        tbody.innerHTML = "";
+        count.textContent = `${students.length} student${students.length !== 1 ? "s" : ""}`;
+
+        if (students.length === 0) {
+            empty.classList.remove("hidden");
+            return;
+        }
+        empty.classList.add("hidden");
+
+        students.forEach(s => {
+            const tr = document.createElement("tr");
+
+            const fields = [s.id, s.name, s.email, s.course];
+            fields.forEach(val => {
+                const td = document.createElement("td");
+                td.textContent = val;
+                tr.appendChild(td);
+            });
+
+            const actionsTd = document.createElement("td");
+
+            const editBtn = document.createElement("button");
+            editBtn.className = "edit";
+            editBtn.textContent = "Edit";
+            editBtn.onclick = () => editStudent(s);
+
+            const delBtn = document.createElement("button");
+            delBtn.className = "delete";
+            delBtn.textContent = "Delete";
+            delBtn.onclick = () => deleteStudent(s.id, s.name);
+
+            actionsTd.append(editBtn, delBtn);
+            tr.appendChild(actionsTd);
+            tbody.appendChild(tr);
+        });
+    }
+
+    function saveStudent() {
+        const name   = document.getElementById("name").value.trim();
+        const email  = document.getElementById("email").value.trim();
+        const course = document.getElementById("course").value.trim();
+
+        if (!name || !email || !course) {
+            showToast("All fields are required.", "error");
+            return;
+        }
+
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(email)) {
+            showToast("Please enter a valid email address.", "error");
+            return;
+        }
+
+        const student = { name, email, course };
+        const isUpdate = currentId !== null;
+        const url    = isUpdate ? `${API}/${currentId}` : API;
+        const method = isUpdate ? "PUT" : "POST";
+
+        document.getElementById("save-btn").disabled = true;
+
+        fetch(url, {
+            method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(student)
+        })
+        .then(res => {
+            if (!res.ok) return res.json().then(err => { throw err; });
+            return res.json();
+        })
+        .then(() => {
+            showToast(isUpdate ? "Student updated successfully." : "Student added successfully.");
+            currentId = null;
+            clearForm();
+            loadStudents();
+        })
+        .catch(err => {
+            const message = err?.error || err?.fieldErrors
+                ? Object.values(err.fieldErrors || {}).join(", ")
+                : "Something went wrong.";
+            showToast(message, "error");
+        })
+        .finally(() => {
+            document.getElementById("save-btn").disabled = false;
+        });
+    }
+
+    function editStudent(s) {
+        document.getElementById("name").value   = s.name;
+        document.getElementById("email").value  = s.email;
+        document.getElementById("course").value = s.course;
+        document.getElementById("form-title").textContent = "Update Student";
+        document.getElementById("save-label").textContent = "Update Student";
+        currentId = s.id;
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function deleteStudent(id, name) {
+        if (!confirm(`Delete "${name}"? This action cannot be undone.`)) return;
+
+        fetch(`${API}/${id}`, { method: "DELETE" })
+            .then(res => {
+                if (!res.ok) throw new Error("Delete failed");
+                showToast("Student deleted.");
+                loadStudents();
+            })
+            .catch(() => showToast("Could not delete student.", "error"));
+    }
+
+    function clearForm() {
+        document.getElementById("name").value   = "";
+        document.getElementById("email").value  = "";
+        document.getElementById("course").value = "";
+        document.getElementById("form-title").textContent = "Add Student";
+        document.getElementById("save-label").textContent = "Save Student";
+        currentId = null;
+    }
+
+    loadStudents();
+</script>
+
+</body>
+</html>
